@@ -1,0 +1,10 @@
+import { createApp } from './app.js';
+import { makeCalendar } from './calendar.js';
+import twilio from 'twilio';
+const env=process.env;
+const credentials=env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN;
+const provider=credentials ? twilio(env.TWILIO_ACCOUNT_SID,env.TWILIO_AUTH_TOKEN,{timeout:8500,autoRetry:false}) : null;
+const {app, runPending}=createApp({env,provider,calendar:makeCalendar(env)});
+const server=app.listen(Number(env.PORT||3000),env.HOST||'0.0.0.0',()=>console.log('FirstReply listening'));
+const timer=setInterval(()=>runPending().catch(()=>console.error('Fallback worker failed')),5000);
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{clearInterval(timer);server.close(()=>process.exit(0));});
