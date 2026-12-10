@@ -3,10 +3,8 @@ import helmet from 'helmet';
 import twilio from 'twilio';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { slotLabel } from './calendar.js';
 
-const assets=fileURLToPath(new URL('../public/',import.meta.url));
 const states=['new','review','qualified','closed'];
 const modes=['call','whatsapp','fallback'];
 const fields=['problem','budget'];
@@ -24,7 +22,7 @@ function run(db,sql,...p){return db.prepare(sql).run(...p);}
 function one(db,sql,...p){return db.prepare(sql).get(...p);}
 function all(db,sql,...p){return db.prepare(sql).all(...p);}
 
-export function createApp({env={},provider=null,calendar=null,db=new DatabaseSync(env.DB_PATH||':memory:'),fetcher=fetch}={}) {
+export function createApp({env={},provider=null,calendar=null,db=new DatabaseSync(env.DB_PATH||':memory:'),fetcher=fetch,renderPage=null,dev=false}={}) {
   const app=express();
   app.disable('x-powered-by');
   app.use(helmet({contentSecurityPolicy:{directives:{'script-src':["'self'",'https://challenges.cloudflare.com'],'frame-src':['https://challenges.cloudflare.com'],'upgrade-insecure-requests':null}}}));
@@ -372,7 +370,27 @@ export function createApp({env={},provider=null,calendar=null,db=new DatabaseSyn
     run(db,'UPDATE messages SET lead_id=? WHERE sid=?',lead?.id||null,sid);
     xml(res).send(messagingDoc(answer));
   });
-  app.get('/dashboard',auth,(_req,res)=>res.sendFile(assets+'dashboard.html'));
+  function frontend(req,res,next){
+    if(!renderPage)return res.sendStatus(503);
+    if(!req.path.startsWith('/_next/')){
+      const nonce=randomBytes(18).toString('base64');
+      const script=["'self'", "'nonce-"+nonce+"'", "'strict-dynamic'", 'https://challenges.cloudflare.com'];
+      if(dev)script.push("'unsafe-eval'");
+      const csp=[
+        "default-src 'self'", "script-src "+script.join(' '),
+        "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+        "connect-src 'self' https://challenges.cloudflare.com"+(dev?" ws:":""),
+        "frame-src https://challenges.cloudflare.com", "frame-ancestors 'self'",
+        "form-action 'self'","base-uri 'self'","object-src 'none'",
+      ].join('; ');
+      req.headers['x-nonce']=nonce;
+      req.headers['content-security-policy']=csp;
+      res.set('Content-Security-Policy',csp);
+    }
+    // Next handles only named page routes and its static assets. APIs and provider webhooks remain Express routes.
+    Promise.resolve(renderPage(req,res)).catch(next);
+  }
+  app.get('/dashboard',auth,frontend);
   app.get('/api/admin/leads',auth,(_req,res)=>res.json({
     metrics:{today:dayCount(),limit,publicMode,calendar:!!calendar,voice:!!voiceReady,whatsapp:!!waReady},
     leads:all(db,`SELECT id,created,name,phone,source,property,mode,consent_at,consent_version,status,problem,
@@ -394,12 +412,8 @@ export function createApp({env={},provider=null,calendar=null,db=new DatabaseSyn
   });
   app.get('/health',(_req,res)=>res.json({ok:true}));
   app.get('/api/privacy',(_req,res)=>res.json({email:publicMode?privacyEmail:null}));
-  app.get('/privacy',(_req,res)=>res.sendFile(assets+'privacy.html'));
-  app.get('/',(_req,res)=>res.sendFile(assets+'index.html'));
-  app.get('/assets/:file',(req,res)=>{
-    if(!['style.css','main.js','admin.js','privacy.js'].includes(req.params.file))return res.sendStatus(404);
-    res.sendFile(assets+req.params.file);
-  });
+  app.get(['/privacy','/'],frontend);
+  app.get(/^\/_next\/static\//,frontend);
   app.use((err,req,res,_next)=>{
     const status=err?.status===400||err?.status===413?err.status:500;
     if(status===500)console.error('Request failed:',req.method);

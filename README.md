@@ -16,10 +16,11 @@ npm ci
 Copy-Item .env.example .env
 New-Item -ItemType Directory -Force data
 npm test
+npm run build
 npm start
 ```
 
-Open http://localhost:3000. Set `ADMIN_PASSWORD` in `.env` to a long random password (minimum 16 characters); use `ADMIN_USER`, or `owner`, at `/dashboard`. Contacts are **off** unless explicitly enabled. The site hides the form when channels are off; the API also refuses submissions. Do not put credentials in GitHub, chat, or frontend code.
+Open http://localhost:3000. Set `ADMIN_PASSWORD` in `.env` to a long random password (minimum 16 characters); use `ADMIN_USER`, or `owner`, at `/dashboard`. The customer site and dashboard use Next.js App Router and React. The same Node process serves the existing Express APIs and signed callbacks; `npm run dev` starts both in development. Contacts are **off** unless explicitly enabled. The site hides the form when channels are off; the API also refuses submissions. Do not put credentials in GitHub, chat, or frontend code.
 
 ## Minimal real-call test
 

@@ -17,7 +17,7 @@ async function harness(t,extras={}){
     TWILIO_WHATSAPP_TEMPLATE_SID:'HX'+'4'.repeat(32),AGENCY_INGEST_TOKEN:'a'.repeat(32),...extras.env};
   const provider={calls:{create:async data=>{calls.push(data);return {sid:callId};}},
     messages:{create:async data=>{messages.push(data);return {sid:msgId};}}};
-  const service=createApp({env,provider,...extras, ...(extras.env?{env}:{} )});
+  const service=createApp({env,provider,renderPage:(req,res)=>res.send(req.path==='/dashboard'?'dashboard page':'customer page'),...extras, ...(extras.env?{env}:{} )});
   const server=service.app.listen(0,'127.0.0.1');
   await once(server,'listening');t.after(()=>{server.close();service.db.close();});
   const url='http://127.0.0.1:'+server.address().port;
@@ -40,10 +40,10 @@ async function harness(t,extras={}){
 }
 test('customer page is real-contact only; dashboard and data are private',async t=>{
   const h=await harness(t);
-  assert.match(await (await h.get('/')).text(),/See if we’re a fit/);
+  assert.match(await (await h.get('/')).text(),/customer page/);
   assert.equal((await h.get('/dashboard')).status,401);
   assert.equal((await h.get('/api/admin/leads')).status,401);
-  assert.match(await (await h.get('/dashboard',{authorization:admin})).text(),/Enquiries &amp; bookings/);
+  assert.match(await (await h.get('/dashboard',{authorization:admin})).text(),/dashboard page/);
   assert.equal((await h.get('/assets/dashboard.html')).status,404);
   assert.equal((await h.submit(sample,{'content-type':'application/json'})).status,403);
   assert.equal((await h.submit({...sample,allowWhatsApp:false})).status,400);
